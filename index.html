@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+	<!-- Liên kết PWA -->
+	<link rel="manifest" href="manifest.json">
+	<script>
+ 	 if ('serviceWorker' in navigator) {
+  	  navigator.serviceWorker.register('sw.js');
+	  }
+	</script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trợ lý Giáo viên - Cài đặt & Chủ đề</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Thư viện biểu đồ Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Import các Font chữ cho chủ đề -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&family=Playfair+Display:ital,wght@0,700;1,700&family=Quicksand:wght@500;700&family=Roboto+Slab:wght@400;700&family=Montserrat:wght@800&display=swap" rel="stylesheet">
+
+    <style id="dynamic-theme">
+        /* Biến màu và font mặc định */
+        :root {
+            --theme-primary: #1d4ed8;
+            --theme-secondary: #3b82f6;
+            --theme-bg: #eff6ff;
+            --theme-shadow: rgba(29,78,216,0.4);
+            --theme-font: 'Inter', sans-serif;
+        }
+    </style>
+
+    <style>
+        /* ======================================================
+           PHẦN 1: ĐỊNH DẠNG (CSS)
+           ====================================================== */
+        body {
+            font-family: var(--theme-font);
+            transition: background-color 0.3s ease;
+        }
+
+        .today { background: var(--theme-bg) !important; border: 2px solid var(--theme-primary) !important; }
+        .current-month-day { color: #1e293b; font-weight: 600; }
+        .other-month { color: #cbd5e1 !important; background: #fcfcfc; }
+        .holiday-text { color: #ef4444 !important; }
+        .selected-day { outline: 2px solid var(--theme-primary); outline-offset: -2px; }
+
+        .dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; margin-right: 2px; }
+
+        .heat-1 { background: #ffffff; }
+        .heat-2 { background: #f8fafc; }
+        .heat-3 { background: var(--theme-bg); }
+
+        .bottom-bar {
+            position: fixed; bottom: 0; left: 0; right: 0;
+            height: 72px; background: #fff;
+            border-top-left-radius: 24px; border-top-right-radius: 24px;
+            box-shadow: 0 -4px 12px rgba(0,0,0,0.05);
+            display: flex; justify-content: space-around; align-items: center;
+            z-index: 1000;
+        }
+
+        .center-plus {
+            position: fixed; bottom: 36px; left: 50%;
+            transform: translateX(-50%);
+            width: 64px; height: 64px; border-radius: 50%;
+            background: linear-gradient(135deg, var(--theme-secondary), var(--theme-primary));
+            color: #fff; font-size: 32px; display: flex;
+            align-items: center; justify-content: center;
+            z-index: 1100; box-shadow: 0 8px 16px var(--theme-shadow);
+            border: 4px solid #fff; cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .center-plus:active { transform: translateX(-50%) scale(0.9); }
+
+        .modal-bg, .confirm-bg {
+            position: fixed; inset: 0;
+            background: rgba(0,0,0,0.4); backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center;
+            z-index: 2000; padding: 16px;
+        }
+        .modal, .confirm-box {
+            background: #fff; width: 100%; max-width: 480px;
+            border-radius: 24px; padding: 24px;
+            max-height: 90vh; overflow-y: auto;
+            box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+        }
+
+        .timeline-container { position: relative; height: 1440px; border-left: 1px solid #e5e7eb; margin-left: 40px; }
+        .hour-marker { position: absolute; left: -40px; width: 35px; text-align: right; font-size: 10px; color: #9ca3af; transform: translateY(-50%); }
+        .hour-line { position: absolute; left: 0; right: 0; border-top: 1px dashed #f3f4f6; }
+        .timeline-block {
+            position: absolute; left: 4px; right: 8px;
+            border-radius: 8px; padding: 4px 8px;
+            font-size: 11px; overflow: hidden;
+            box-shadow: inset 0 0 0 1px rgba(0,0,0,0.05);
+            border-left-width: 4px;
+        }
+
+        .status-badge { font-size: 10px; padding: 2px 8px; border-radius: 99px; color: #fff; font-weight: 600; text-transform: uppercase; }
+        
+        .text-theme { color: var(--theme-primary) !important; }
+        .bg-theme { background-color: var(--theme-primary) !important; }
+        .nav-item-active { color: var(--theme-primary) !important; }
+        .nav-item-active span { color: var(--theme-primary) !important; }
+
+        h1, h2, h3, .font-bold {
+            font-family: var(--theme-font);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 pb-24 font-sans">
+
+    <div class="max-w-md mx-auto bg-white min-h-screen relative shadow-xl">
+        <!-- HEADER -->
+        <header class="p-4 bg-white/80 backdrop-blur sticky top-0 z-50 border-b flex justify-between items-center">
+            <div class="flex flex-col">
+                <h1 id="headerAppName" class="font-extrabold text-xl text-theme tracking-tight italic uppercase">TRỢ LÝ GIÁO VIÊN</h1>
+                <p id="headerWelcome" class="text-[9px] font-bold text-slate-400 uppercase tracking-tighter leading-tight"></p>
+            </div>
+            <div id="currentDayInfo" class="text-[10px] text-slate-400 font-bold uppercase tracking-widest bg-slate-50 px-2 py-1 rounded-md border"></div>
+        </header>
+
+        <main class="p-4">
+            
+            <!-- TAB: LỊCH THÁNG -->
+            <section id="tab-month">
+                <div id="roleFilter" class="flex flex-wrap gap-1.5 mb-4"></div>
+                
+                <div class="flex justify-between items-center mb-4 bg-slate-50 p-2 rounded-xl border border-slate-100">
+                    <button onclick="changeMonth(-1)" class="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-sm font-bold text-theme">‹</button>
+                    <h2 id="monthTitle" class="font-bold text-slate-700"></h2>
+                    <button onclick="changeMonth(1)" class="w-10 h-10 flex items-center justify-center bg-white rounded-lg shadow-sm font-bold text-theme">›</button>
+                </div>
+
+                <div class="grid grid-cols-7 text-center text-[10px] font-black mb-2 uppercase tracking-widest border-b pb-2">
+                    <div class="text-slate-500">T2</div>
+                    <div class="text-slate-500">T3</div>
+                    <div class="text-slate-500">T4</div>
+                    <div class="text-slate-500">T5</div>
+                    <div class="text-slate-500">T6</div>
+                    <div class="text-slate-500">T7</div>
+                    <div class="text-red-500">CN</div>
+                </div>
+
+                <div id="monthGrid" class="grid grid-cols-7 gap-1"></div>
+            </section>
+
+            <!-- TAB: LỊCH NGÀY -->
+            <section id="tab-day" class="hidden">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 id="dayTitle" class="font-bold text-lg text-slate-800"></h2>
+                    <div class="bg-slate-100 p-1 rounded-lg flex text-[10px] font-bold">
+                        <button id="btnListView" onclick="setDayViewMode('list')" class="px-3 py-1.5 rounded-md bg-white shadow-sm">DANH SÁCH</button>
+                        <button id="btnTimelineView" onclick="setDayViewMode('timeline')" class="px-3 py-1.5 rounded-md text-slate-500">TIMELINE</button>
+                    </div>
+                </div>
+
+                <div id="dayTasksList" class="space-y-3"></div>
+
+                <div id="dayTasksTimeline" class="hidden py-4 overflow-y-auto max-h-[70vh] border rounded-2xl bg-slate-50/50">
+                    <div class="timeline-container" id="timelineInner"></div>
+                </div>
+            </section>
+
+            <!-- TAB: BÁO CÁO -->
+            <section id="tab-report" class="hidden space-y-6">
+                <h2 class="font-bold text-xl text-slate-800 mb-2 italic">Phân tích công việc</h2>
+                
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="bg-theme p-3 rounded-2xl text-white shadow-md text-center">
+                        <div class="text-[9px] font-black uppercase opacity-80">Hôm nay</div>
+                        <div id="countToday" class="text-2xl font-black">0</div>
+                    </div>
+                    <div class="bg-indigo-600 p-3 rounded-2xl text-white shadow-md text-center">
+                        <div class="text-[9px] font-black uppercase opacity-80">Tuần này</div>
+                        <div id="countWeek" class="text-2xl font-black">0</div>
+                    </div>
+                    <div class="bg-slate-800 p-3 rounded-2xl text-white shadow-md text-center">
+                        <div class="text-[9px] font-black uppercase opacity-80">Tháng này</div>
+                        <div id="countMonth" class="text-2xl font-black">0</div>
+                    </div>
+                </div>
+
+                <div class="bg-white p-4 rounded-3xl border shadow-sm">
+                    <h3 class="text-xs font-black text-slate-400 uppercase mb-4 tracking-widest">Phân bổ theo vai trò</h3>
+                    <canvas id="roleChart"></canvas>
+                </div>
+
+                <div class="bg-white p-4 rounded-3xl border shadow-sm">
+                    <h3 class="text-xs font-black text-slate-400 uppercase mb-4 tracking-widest">Tiến độ công việc</h3>
+                    <canvas id="statusChart"></canvas>
+                </div>
+
+                <div class="bg-slate-100 p-4 rounded-3xl border-2 border-dashed border-slate-200">
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-bold text-slate-500 italic">Tổng đầu việc:</span>
+                        <span id="totalTasksCount" class="text-2xl font-black text-slate-800">0</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB: CÀI ĐẶT -->
+            <section id="tab-settings" class="hidden space-y-6">
+                <h2 class="font-bold text-xl text-slate-800 mb-4 italic">Cài đặt ứng dụng</h2>
+
+                <!-- 1. Chủ đề -->
+                <div class="bg-white p-5 rounded-3xl border shadow-sm space-y-4">
+                    <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest">Giao diện & Chủ đề</h3>
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-400 uppercase ml-1">Chọn chủ đề hiển thị</label>
+                        <select id="setThemeMode" class="w-full border-2 border-slate-50 p-3 rounded-xl bg-slate-50 outline-none font-bold text-sm" onchange="changeThemeConfig()">
+                            <option value="auto">Tự động (Theo tháng hiện tại)</option>
+                            <option value="1">Tháng 1: Xuân Khởi Đầu</option>
+                            <option value="2">Tháng 2: Tình Yêu & Lễ Hội</option>
+                            <option value="3">Tháng 3: Sức Trẻ Tháng 3</option>
+                            <option value="4">Tháng 4: Rạng Rỡ Tháng 4</option>
+                            <option value="5">Tháng 5: Hoa Phượng Vĩ</option>
+                            <option value="6">Tháng 6: Nắng Vàng Mùa Hè</option>
+                            <option value="7">Tháng 7: Chiều Mưa Tháng 7</option>
+                            <option value="8">Tháng 8: Thu Quyến Rũ</option>
+                            <option value="9">Tháng 9: Mùa Khai Trường</option>
+                            <option value="10">Tháng 10: Dịu Dàng Tháng 10</option>
+                            <option value="11">Tháng 11: Tri Ân Nhà Giáo</option>
+                            <option value="12">Tháng 12: Giáng Sinh Ấm Áp</option>
+                        </select>
+                        <p id="themeDescription" class="text-[10px] text-theme italic mt-2 ml-1 font-bold uppercase"></p>
+                    </div>
+                </div>
+
+                <!-- 2. Thông tin cá nhân -->
+                <div class="bg-white p-5 rounded-3xl border shadow-sm space-y-4">
+                    <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest">Thông tin cá nhân</h3>
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-400 uppercase ml-1">Họ và tên giáo viên</label>
+                        <input id="setUserName" class="w-full border-2 border-slate-50 p-3 rounded-xl bg-slate-50 outline-none focus:ring-2 focus:ring-theme text-sm font-bold" placeholder="VD: Nguyễn Văn A">
+                    </div>
+                    <div>
+                        <label class="text-[10px] font-bold text-slate-400 uppercase ml-1">Tên trường / Đơn vị</label>
+                        <input id="setUserSchool" class="w-full border-2 border-slate-50 p-3 rounded-xl bg-slate-50 outline-none focus:ring-2 focus:ring-theme text-sm font-bold" placeholder="VD: THPT Chuyên...">
+                    </div>
+                    <button onclick="saveUserProfile()" class="w-full py-3 bg-theme text-white rounded-xl font-bold shadow-md active:scale-95 transition-transform uppercase">LƯU THÔNG TIN</button>
+                </div>
+
+                <!-- 3. Quản lý dữ liệu -->
+                <div class="bg-white p-5 rounded-3xl border shadow-sm space-y-4">
+                    <h3 class="text-xs font-black text-slate-400 uppercase tracking-widest">Quản lý dữ liệu</h3>
+                    <div class="grid grid-cols-2 gap-3">
+                        <button onclick="exportData()" class="py-4 border-2 border-slate-50 bg-slate-50 text-slate-600 rounded-2xl flex flex-col items-center justify-center gap-1 active:bg-slate-100">
+                            <span class="text-xl">📤</span>
+                            <span class="text-[10px] font-bold uppercase">Xuất lưu trữ</span>
+                        </button>
+                        <label class="py-4 border-2 border-slate-50 bg-slate-50 text-slate-600 rounded-2xl flex flex-col items-center justify-center gap-1 active:bg-slate-100 cursor-pointer text-center">
+                            <span class="text-xl">📥</span>
+                            <span class="text-[10px] font-bold uppercase">Nhập dữ liệu</span>
+                            <input type="file" class="hidden" accept=".json" onchange="importData(event)">
+                        </label>
+                    </div>
+                    <button onclick="askClearData()" class="w-full py-4 text-red-500 border-2 border-red-50 rounded-2xl font-bold flex items-center justify-center gap-2 active:bg-red-50">
+                        <span>🗑️</span>
+                        <span>XÓA TẤT CẢ DỮ LIỆU</span>
+                    </button>
+                </div>
+
+                <div class="text-center py-6">
+                    <p class="text-[10px] font-bold text-slate-300 uppercase tracking-widest">Phiên bản 1.7.0 Typography Edition</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- NÚT THÊM (+) -->
+    <button class="center-plus" onclick="openModal()">+</button>
+
+    <!-- THANH ĐIỀU HƯỚNG ĐÁY -->
+    <nav class="bottom-bar">
+        <button id="nav-month" onclick="showTab('month')" class="flex flex-col items-center gap-1 group nav-item-active">
+            <span class="text-2xl group-active:scale-110 transition-transform">📅</span>
+            <span class="text-[9px] font-bold uppercase">Lịch tháng</span>
+        </button>
+        <button id="nav-day" onclick="showTab('day')" class="flex flex-col items-center gap-1 group">
+            <span class="text-2xl group-active:scale-110 transition-transform">⏰</span>
+            <span class="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Lịch ngày</span>
+        </button>
+        <div class="w-16"></div>
+        <button id="nav-report" onclick="showTab('report')" class="flex flex-col items-center gap-1 group">
+            <span class="text-2xl group-active:scale-110 transition-transform">📊</span>
+            <span class="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Báo cáo</span>
+        </button>
+        <button id="nav-settings" onclick="showTab('settings')" class="flex flex-col items-center gap-1 group">
+            <span class="text-2xl group-active:scale-110 transition-transform">⚙️</span>
+            <span class="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Cài đặt</span>
+        </button>
+    </nav>
+
+    <!-- MODAL & CONFIRM -->
+    <div id="modalBg" class="modal-bg">
+        <div class="modal shadow-2xl">
+            <div class="flex justify-between items-center mb-6 border-b pb-3">
+                <h3 id="modalTitle" class="font-black text-xl text-slate-800 uppercase">CÔNG VIỆC MỚI</h3>
+                <button onclick="closeModal()" class="text-slate-400 text-3xl">&times;</button>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">Tên công việc</label>
+                    <input id="mTitle" class="w-full border-2 border-slate-50 p-3 rounded-xl bg-slate-50 outline-none focus:ring-2 focus:ring-theme font-bold" placeholder="Tên việc cần làm...">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">Vai trò</label>
+                    <select id="mRole" class="w-full border-2 border-slate-50 p-3 rounded-xl bg-slate-50 outline-none font-bold">
+                        <option value="GVDL">Giáo viên dạy lớp</option>
+                        <option value="GVCN">Giáo viên chủ nhiệm</option>
+                        <option value="TTCM">Tổ trưởng chuyên môn</option>
+                        <option value="DANG">Đảng viên</option>
+                        <option value="DOAN">Đoàn viên</option>
+                        <option value="DOI">Hỗ trợ Đội</option>
+                        <option value="KHAC">Khác</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-400 uppercase ml-1 tracking-widest">Mô tả chi tiết</label>
+                    <textarea id="mDetail" class="w-full border-2 border-slate-50 p-3 rounded-xl h-20 text-sm outline-none bg-slate-50" placeholder="Ghi chú thêm..."></textarea>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-theme uppercase ml-1">Bắt đầu</label>
+                        <input id="mStartDate" type="date" class="w-full border-2 border-slate-50 p-2 rounded-lg text-xs" onchange="syncEndDate()">
+                        <input id="mStartTime" type="time" class="w-full border-2 border-slate-50 p-2 rounded-lg text-xs" onchange="syncEndTime()">
+                    </div>
+                    <div class="space-y-2">
+                        <label class="text-[10px] font-bold text-red-500 uppercase ml-1">Kết thúc</label>
+                        <input id="mEndDate" type="date" class="w-full border-2 border-slate-50 p-2 rounded-lg text-xs">
+                        <input id="mEndTime" type="time" class="w-full border-2 border-slate-50 p-2 rounded-lg text-xs">
+                    </div>
+                </div>
+                <div class="flex gap-3 pt-4 border-t">
+                    <button onclick="closeModal()" class="flex-1 py-3 font-bold text-slate-400">HUỶ</button>
+                    <button id="saveBtn" class="flex-[2] py-3 bg-theme text-white rounded-xl font-bold shadow-lg uppercase" onclick="saveTask()">LƯU LẠI</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CONFIRM DIALOG -->
+    <div id="confirmBg" class="confirm-bg">
+        <div class="confirm-box text-center shadow-2xl">
+            <div class="text-4xl mb-4">⚠️</div>
+            <h4 class="font-black text-lg mb-2 uppercase">Xác nhận thao tác</h4>
+            <p id="confirmMsg" class="text-sm text-slate-500 mb-6 font-bold"></p>
+            <div class="flex flex-col gap-2">
+                <button id="confirmYes" class="bg-red-600 text-white py-3 rounded-xl font-bold shadow-lg uppercase">ĐỒNG Ý</button>
+                <button onclick="closeConfirm()" class="py-3 text-slate-400 font-bold uppercase tracking-widest">Quay lại</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* 2.1. CẤU HÌNH & DỮ LIỆU */
+        const ROLE_COLOR = {
+            GVDL:'#2563eb', GVCN:'#16a34a', TTCM:'#7c3aed',
+            DANG:'#dc2626', DOAN:'#f97316', DOI:'#06b6d4', KHAC:'#64748b'
+        };
+        const ROLE_LABEL = {
+            GVDL:'Dạy lớp', GVCN:'Chủ nhiệm', TTCM:'Tổ trưởng',
+            DANG:'Đảng viên', DOAN:'Đoàn viên', DOI:'Đội', KHAC:'Khác'
+        };
+
+        const MONTHLY_THEMES = {
+            1:  { name: "Xuân Khởi Đầu", primary: "#eab308", secondary: "#facc15", bg: "#fefce8", shadow: "rgba(234,179,8,0.3)", font: "'Quicksand', sans-serif" },
+            2:  { name: "Tình Yêu & Lễ Hội", primary: "#ec4899", secondary: "#f472b6", bg: "#fdf2f8", shadow: "rgba(236,72,153,0.3)", font: "'Quicksand', sans-serif" },
+            3:  { name: "Sức Trẻ Tháng 3", primary: "#22c55e", secondary: "#4ade80", bg: "#f0fdf4", shadow: "rgba(34,197,94,0.3)", font: "'Montserrat', sans-serif" },
+            4:  { name: "Rạng Rỡ Tháng 4", primary: "#06b6d4", secondary: "#22d3ee", bg: "#ecfeff", shadow: "rgba(6,182,212,0.3)", font: "'Inter', sans-serif" },
+            5:  { name: "Hoa Phượng Vĩ", primary: "#f97316", secondary: "#fb923c", bg: "#fff7ed", shadow: "rgba(249,115,22,0.3)", font: "'Quicksand', sans-serif" },
+            6:  { name: "Nắng Vàng Mùa Hè", primary: "#3b82f6", secondary: "#60a5fa", bg: "#eff6ff", shadow: "rgba(59,130,246,0.3)", font: "'Inter', sans-serif" },
+            7:  { name: "Chiều Mưa Tháng 7", primary: "#8b5cf6", secondary: "#a78bfa", bg: "#f5f3ff", shadow: "rgba(139,92,246,0.3)", font: "'Inter', sans-serif" },
+            8:  { name: "Thu Quyến Rũ", primary: "#f59e0b", secondary: "#fbbf24", bg: "#fffbeb", shadow: "rgba(245,158,11,0.3)", font: "'Roboto Slab', serif" },
+            9:  { name: "Mùa Khai Trường", primary: "#1d4ed8", secondary: "#3b82f6", bg: "#eff6ff", shadow: "rgba(29,78,216,0.3)", font: "'Inter', sans-serif" },
+            10: { name: "Dịu Dàng Tháng 10", primary: "#d946ef", secondary: "#e879f9", bg: "#fdf4ff", shadow: "rgba(217,70,239,0.3)", font: "'Quicksand', sans-serif" },
+            11: { name: "Tri Ân Nhà Giáo", primary: "#0369a1", secondary: "#0ea5e9", bg: "#f0f9ff", shadow: "rgba(3,105,161,0.3)", font: "'Playfair Display', serif" },
+            12: { name: "Giáng Sinh Ấm Áp", primary: "#ef4444", secondary: "#f87171", bg: "#fef2f2", shadow: "rgba(239,68,68,0.3)", font: "'Roboto Slab', serif" }
+        };
+
+        let tasks = JSON.parse(localStorage.getItem('tasks_v2') || '[]');
+        let profile = JSON.parse(localStorage.getItem('user_profile') || '{"name":"","school":"","themeMode":"auto"}');
+        
+        let viewDate = new Date();
+        let selectedDate = new Date();
+        let activeRoles = new Set(Object.keys(ROLE_COLOR));
+        let editingTaskId = null;
+        let dayViewMode = 'list'; 
+        let deleteContext = null;
+        let roleChartInstance = null, statusChartInstance = null;
+
+        const pad = n => String(n).padStart(2,'0');
+        const toYMD = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+        const toDMY = d => `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()}`;
+
+        /* 2.2. HÀM CHỦ ĐỀ & CÀI ĐẶT */
+        function applyTheme(monthIdx) {
+            const theme = MONTHLY_THEMES[monthIdx];
+            if (!theme) return;
+            
+            const styleTag = document.getElementById('dynamic-theme');
+            styleTag.innerHTML = `
+                :root {
+                    --theme-primary: ${theme.primary};
+                    --theme-secondary: ${theme.secondary};
+                    --theme-bg: ${theme.bg};
+                    --theme-shadow: ${theme.shadow};
+                    --theme-font: ${theme.font};
+                }
+            `;
+            document.getElementById('themeDescription').innerText = `CHỦ ĐỀ: ${theme.name}`;
+        }
+
+        function initTheme() {
+            let monthToApply;
+            if (profile.themeMode === "auto") {
+                monthToApply = new Date().getMonth() + 1;
+            } else {
+                monthToApply = parseInt(profile.themeMode);
+            }
+            applyTheme(monthToApply);
+            document.getElementById('setThemeMode').value = profile.themeMode;
+        }
+
+        function changeThemeConfig() {
+            profile.themeMode = document.getElementById('setThemeMode').value;
+            localStorage.setItem('user_profile', JSON.stringify(profile));
+            initTheme();
+            renderMonth(); 
+        }
+
+        function loadUserProfile() {
+            document.getElementById('setUserName').value = profile.name;
+            document.getElementById('setUserSchool').value = profile.school;
+            document.getElementById('setThemeMode').value = profile.themeMode || "auto";
+            updateHeaderWelcome();
+        }
+
+        function updateHeaderWelcome() {
+            const welcome = document.getElementById('headerWelcome');
+            welcome.innerText = profile.name ? `CHÀO THẦY/CÔ, ${profile.name}` : "CHÀO MỪNG THẦY CÔ ĐẾN VỚI THỜI ĐẠI MỚI";
+        }
+
+        function saveUserProfile() {
+            profile.name = document.getElementById('setUserName').value.trim();
+            profile.school = document.getElementById('setUserSchool').value.trim();
+            localStorage.setItem('user_profile', JSON.stringify(profile));
+            updateHeaderWelcome();
+            alert("ĐÃ LƯU THÔNG TIN!");
+        }
+
+        /* 2.3. DỮ LIỆU & TAB CONTROL */
+        function exportData() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(tasks));
+            const a = document.createElement('a'); a.href = dataStr;
+            a.download = `TroLyGiaoVien_Backup_${toYMD(new Date())}.json`;
+            a.click();
+        }
+
+        function importData(e) {
+            const file = e.target.files[0]; if (!file) return;
+            const r = new FileReader();
+            r.onload = function(ev) {
+                try {
+                    const im = JSON.parse(ev.target.result);
+                    if (Array.isArray(im)) {
+                        if (confirm("GHI ĐÈ DỮ LIỆU HIỆN TẠI?")) { tasks = im; localStorage.setItem('tasks_v2', JSON.stringify(tasks)); renderMonth(); alert("THÀNH CÔNG!"); }
+                    }
+                } catch (err) { alert("LỖI ĐỌC FILE!"); }
+            };
+            r.readAsText(file);
+        }
+
+        function askClearData() { deleteContext = { action: "CLEAR_ALL" }; document.getElementById('confirmMsg').innerText = "BẠN MUỐN XÓA SẠCH TẤT CẢ DỮ LIỆU CÔNG VIỆC?"; document.getElementById('confirmBg').style.display = 'flex'; }
+
+        function showTab(tab) {
+            const ts = ['tab-month', 'tab-day', 'tab-report', 'tab-settings'];
+            ts.forEach(t => document.getElementById(t).classList.add('hidden'));
+            const ns = ['nav-month', 'nav-day', 'nav-report', 'nav-settings'];
+            ns.forEach(n => document.getElementById(n).classList.remove('nav-item-active'));
+            ns.forEach(n => document.getElementById(n).querySelector('span:last-child').classList.add('text-slate-400'));
+            
+            const targetTab = document.getElementById(`tab-${tab}`);
+            if (targetTab) targetTab.classList.remove('hidden');
+            const targetNav = document.getElementById(`nav-${tab}`);
+            if (targetNav) { targetNav.classList.add('nav-item-active'); targetNav.querySelector('span:last-child').classList.remove('text-slate-400'); }
+            if (tab === 'day') renderDay();
+            if (tab === 'report') renderReport();
+            if (tab === 'settings') loadUserProfile();
+        }
+
+        /* 2.4. LOGIC LỄ & STATUS */
+        function checkIsHoliday(d) {
+            const day = d.getDate(), month = d.getMonth() + 1, yy = d.getFullYear();
+            const solarLễ = (day === 1 && month === 1) || (day === 30 && month === 4) || (day === 2 && month === 9);
+            const lunarHolidays = {
+                "2024": { "10/3": "2024-04-18", "1/1": "2024-02-10", "2/1": "2024-02-11", "3/1": "2024-02-12", "4/1": "2024-02-13", "5/1": "2024-02-14" },
+                "2025": { "10/3": "2025-04-07", "1/1": "2025-01-29", "2/1": "2025-01-30", "3/1": "2025-01-31", "4/1": "2025-02-01", "5/1": "2025-02-02" },
+                "2026": { "10/3": "2026-04-26", "1/1": "2026-02-17", "2/1": "2026-02-18", "3/1": "2026-02-19", "4/1": "2026-02-20", "5/1": "2026-02-21" }
+            };
+            const yearHolidays = lunarHolidays[yy] || {};
+            return solarLễ || Object.values(yearHolidays).includes(toYMD(d));
+        }
+
+        function isTaskActiveOnDate(task, ymd) {
+            if (task.exclusions && task.exclusions.includes(ymd)) return false;
+            const start = new Date(task.startDate + 'T00:00:00');
+            const end = new Date(task.endDate + 'T23:59:59');
+            const curr = new Date(ymd + 'T00:00:00');
+            return curr >= start && curr <= end;
+        }
+
+        function getTaskStatus(task) {
+            const now = new Date();
+            const s = new Date(`${task.startDate}T${task.startTime}`);
+            const e = new Date(`${task.endDate}T${task.endTime}`);
+            if (now < s) return (s - now > 24 * 3600000) ? { text: 'CHƯA BẮT ĐẦU', color: '#94a3b8' } : { text: 'SẮP BẮT ĐẦU', color: '#f59e0b' };
+            if (now >= s && now <= e) return (e - now < 3600000) ? { text: 'SẮP HẾT HẠN', color: '#ef4444' } : { text: 'ĐANG DIỄN RA', color: 'var(--theme-primary)' };
+            return { text: 'KẾT THÚC', color: '#475569' };
+        }
+
+        /* 2.5. RENDER BÁO CÁO */
+        function renderReport() {
+            if (roleChartInstance) roleChartInstance.destroy();
+            if (statusChartInstance) statusChartInstance.destroy();
+            const now = new Date(), todayYMD = toYMD(now);
+            const dayOfW = now.getDay() === 0 ? 7 : now.getDay();
+            const mon = new Date(now); mon.setDate(now.getDate() - (dayOfW - 1));
+            const sun = new Date(now); sun.setDate(now.getDate() + (7 - dayOfW));
+            const mStart = new Date(now.getFullYear(), now.getMonth(), 1), mEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+            let cT = 0, cW = 0, cM = 0;
+            tasks.forEach(task => {
+                const tS = task.startDate, tE = task.endDate;
+                if (todayYMD >= tS && todayYMD <= tE) cT++;
+                if (Math.max(new Date(tS).getTime(), mon.getTime()) <= Math.min(new Date(tE).getTime(), sun.getTime())) cW++;
+                if (Math.max(new Date(tS).getTime(), mStart.getTime()) <= Math.min(new Date(tE).getTime(), mEnd.getTime())) cM++;
+            });
+            document.getElementById('countToday').innerText = cT;
+            document.getElementById('countWeek').innerText = cW;
+            document.getElementById('countMonth').innerText = cM;
+            document.getElementById('totalTasksCount').innerText = tasks.length;
+            const rCounts = {}; tasks.forEach(t => rCounts[t.role] = (rCounts[t.role] || 0) + 1);
+            roleChartInstance = new Chart(document.getElementById('roleChart').getContext('2d'), {
+                type: 'doughnut', data: { labels: Object.keys(rCounts).map(r => ROLE_LABEL[r]), datasets: [{ data: Object.values(rCounts), backgroundColor: Object.keys(rCounts).map(r => ROLE_COLOR[r]), borderWidth: 0 }] },
+                options: { plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, font: { size: 9, weight: 'bold' } } } }, cutout: '75%' }
+            });
+            const sCounts = { 'CHƯA THỰC HIỆN': 0, 'ĐANG XỬ LÝ': 0, 'HOÀN THÀNH': 0 };
+            tasks.forEach(t => { const st = getTaskStatus(t); if (st.text === 'KẾT THÚC') sCounts['HOÀN THÀNH']++; else if (st.text.includes('ĐANG') || st.text.includes('HẠN')) sCounts['ĐANG XỬ LÝ']++; else sCounts['CHƯA THỰC HIỆN']++; });
+            statusChartInstance = new Chart(document.getElementById('statusChart').getContext('2d'), {
+                type: 'bar', data: { labels: Object.keys(sCounts), datasets: [{ data: Object.values(sCounts), backgroundColor: ['#94a3b8', 'var(--theme-primary)', '#10b981'], borderRadius: 8 }] },
+                options: { indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { grid: { display: false }, ticks: { font: { size: 10, weight: 'bold' } } } } }
+            });
+        }
+
+        /* 2.6. RENDER LỊCH */
+        function renderMonth() {
+            const grid = document.getElementById('monthGrid'); grid.innerHTML = '';
+            const y = viewDate.getFullYear(), m = viewDate.getMonth();
+            const months = ["Tháng 1", "Tháng 2", "Tháng 3", "Tháng 4", "Tháng 5", "Tháng 6", "Tháng 7", "Tháng 8", "Tháng 9", "Tháng 10", "Tháng 11", "Tháng 12"];
+            document.getElementById('monthTitle').innerText = `${months[m].toUpperCase()} ${y}`;
+            const firstDay = (new Date(y, m, 1).getDay() + 6) % 7;
+            const start = new Date(y, m, 1 - firstDay);
+            for(let i=0; i<42; i++) {
+                const d = new Date(start); d.setDate(start.getDate() + i);
+                const ymd = toYMD(d), cell = document.createElement('div');
+                cell.className = 'border-2 border-slate-50 rounded-xl p-1 text-[10px] min-h-[85px] cursor-pointer bg-white relative';
+                if(d.getMonth() !== m) cell.classList.add('other-month'); else cell.classList.add('current-month-day');
+                const isS = d.getDay() === 0, isH = checkIsHoliday(d);
+                const lblC = (isS || isH) ? 'holiday-text' : '';
+                if(ymd === toYMD(new Date())) cell.classList.add('today');
+                if(ymd === toYMD(selectedDate)) cell.classList.add('selected-day');
+                const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, ymd) && activeRoles.has(t.role));
+                if (dayTasks.length > 0) cell.classList.add(dayTasks.length >= 4 ? 'heat-3' : 'heat-2');
+                cell.innerHTML = `<div class="font-bold mb-1 ${lblC}">${d.getDate()}</div>`;
+                const dc = document.createElement('div'); dc.className = 'flex flex-wrap gap-0.5 mb-1';
+                dayTasks.forEach(t => { const dot = document.createElement('span'); dot.className = 'dot'; dot.style.backgroundColor = ROLE_COLOR[t.role]; dc.appendChild(dot); });
+                cell.appendChild(dc);
+                const cs = {}; dayTasks.forEach(t => cs[t.role] = (cs[t.role]||0)+1);
+                Object.keys(cs).forEach(r => { const l = document.createElement('div'); l.className='text-[8px] leading-tight font-black truncate'; l.style.color = ROLE_COLOR[r]; l.innerText = `${ROLE_LABEL[r].substring(0,4)}×${cs[r]}`; cell.appendChild(l); });
+                cell.onclick = () => { selectedDate = new Date(d); renderMonth(); showTab('day'); };
+                grid.appendChild(cell);
+            }
+            renderRoleFilter();
+            document.getElementById('currentDayInfo').innerText = toDMY(new Date());
+        }
+
+        function renderDay() {
+            const ymd = toYMD(selectedDate);
+            document.getElementById('dayTitle').innerText = selectedDate.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).toUpperCase();
+            const list = document.getElementById('dayTasksList'), timeline = document.getElementById('dayTasksTimeline');
+            const dayTasks = tasks.filter(t => isTaskActiveOnDate(t, ymd));
+            if (dayViewMode === 'list') {
+                list.classList.remove('hidden'); timeline.classList.add('hidden'); list.innerHTML = '';
+                if (dayTasks.length === 0) { list.innerHTML = `<div class="text-center py-20 text-slate-300 font-bold italic uppercase tracking-widest leading-loose">HÔM NAY THẦY CÔ<br>CHƯA CÓ LỊCH TRÌNH</div>`; return; }
+                dayTasks.forEach(t => {
+                    const st = getTaskStatus(t); const card = document.createElement('div'); card.className = 'bg-white p-4 rounded-2xl shadow-sm border-l-[6px] flex justify-between items-center'; card.style.borderLeftColor = ROLE_COLOR[t.role];
+                    card.innerHTML = `<div class="flex-1"><div class="flex items-center gap-2 mb-1"><span class="status-badge" style="background:${st.color}">${st.text}</span><span class="text-[9px] font-black text-slate-400 uppercase tracking-tighter">${ROLE_LABEL[t.role]}</span></div><h4 class="font-black text-slate-800 text-sm leading-tight uppercase">${t.title}</h4><p class="text-[10px] font-bold text-theme mt-1 uppercase tracking-tight">🕒 ${t.startTime} → ${t.endTime}</p></div><div class="flex gap-1 ml-2"><button onclick="editTask(${t.id})" class="w-9 h-9 flex items-center justify-center bg-slate-50 rounded-xl active:bg-slate-100">✏️</button><button onclick="askDelete(${t.id}, '${ymd}')" class="w-9 h-9 flex items-center justify-center bg-slate-50 rounded-xl active:bg-red-50">🗑️</button></div>`;
+                    list.appendChild(card);
+                });
+            } else { list.classList.add('hidden'); timeline.classList.remove('hidden'); renderTimeline(dayTasks); }
+        }
+
+        function renderTimeline(dt) {
+            const inner = document.getElementById('timelineInner'); inner.innerHTML = '';
+            for(let h=0; h<24; h++) {
+                const l = document.createElement('div'); l.className='hour-marker'; l.innerText=`${pad(h)}:00`; l.style.top=`${h*60}px`; inner.appendChild(l);
+                const line = document.createElement('div'); line.className='hour-line'; line.style.top=`${h*60}px`; inner.appendChild(line);
+            }
+            dt.forEach(t => {
+                const [hS, mS] = t.startTime.split(':').map(Number), [hE, mE] = t.endTime.split(':').map(Number);
+                const sM = hS * 60 + mS, eM = hE * 60 + mE; let dur = eM - sM; if (dur <= 0) dur = 30;
+                const b = document.createElement('div'); b.className = 'timeline-block font-bold shadow-sm'; b.style.top = `${sM}px`; b.style.height = `${dur}px`; b.style.backgroundColor = ROLE_COLOR[t.role] + '15'; b.style.borderLeftColor = ROLE_COLOR[t.role]; b.style.color = ROLE_COLOR[t.role];
+                b.innerHTML = `<div class="truncate uppercase text-[9px] font-black">${t.title}</div><div class="text-[8px] opacity-60 font-black">${t.startTime}</div>`;
+                b.onclick = () => { editTask(t.id); }; inner.appendChild(b);
+            });
+            document.getElementById('dayTasksTimeline').scrollTop = new Date().getHours() * 60 - 100;
+        }
+
+        function saveTask() {
+            const title = document.getElementById('mTitle').value; if(!title) return;
+            const taskData = { id: editingTaskId || Date.now(), title, role: document.getElementById('mRole').value, detail: document.getElementById('mDetail').value, startDate: document.getElementById('mStartDate').value, startTime: document.getElementById('mStartTime').value, endDate: document.getElementById('mEndDate').value, endTime: document.getElementById('mEndTime').value, repeat: 'NONE' };
+            if (editingTaskId) tasks[tasks.findIndex(t => t.id === editingTaskId)] = taskData; else tasks.push(taskData);
+            localStorage.setItem('tasks_v2', JSON.stringify(tasks)); closeModal(); renderMonth(); renderDay();
+        }
+
+        function askDelete(id, ymd) { deleteContext = { id, ymd, action: "DELETE_TASK" }; document.getElementById('confirmBg').style.display = 'flex'; document.getElementById('confirmMsg').innerText = "THẦY CÔ CÓ CHẮC MUỐN XOÁ CÔNG VIỆC NÀY?"; }
+        document.getElementById('confirmYes').onclick = () => {
+            if (deleteContext.action === "CLEAR_ALL") { tasks = []; localStorage.setItem('tasks_v2', JSON.stringify(tasks)); }
+            else { tasks = tasks.filter(t => t.id !== deleteContext.id); localStorage.setItem('tasks_v2', JSON.stringify(tasks)); }
+            closeConfirm(); renderMonth(); renderDay();
+        };
+
+        function syncEndDate() { document.getElementById('mEndDate').value = document.getElementById('mStartDate').value; }
+        function syncEndTime() { const s = document.getElementById('mStartTime').value; if(!s) return; let [h, m] = s.split(':').map(Number); document.getElementById('mEndTime').value = `${pad((h + 1) % 24)}:${pad(m)}`; }
+        function openModal() { editingTaskId = null; document.getElementById('modalTitle').innerText = 'CÔNG VIỆC MỚI'; document.getElementById('modalBg').style.display = 'flex'; document.getElementById('mTitle').value = ''; document.getElementById('mStartDate').value = toYMD(selectedDate); document.getElementById('mEndDate').value = toYMD(selectedDate); document.getElementById('mStartTime').value = `${pad(new Date().getHours())}:00`; syncEndTime(); }
+        function closeModal() { document.getElementById('modalBg').style.display = 'none'; }
+        function closeConfirm() { document.getElementById('confirmBg').style.display = 'none'; }
+        function editTask(id) { const t = tasks.find(x => x.id === id); if (!t) return; editingTaskId = id; document.getElementById('modalTitle').innerText = 'CHỈNH SỬA'; document.getElementById('mTitle').value = t.title; document.getElementById('mRole').value = t.role; document.getElementById('mDetail').value = t.detail; document.getElementById('mStartDate').value = t.startDate; document.getElementById('mStartTime').value = t.startTime; document.getElementById('mEndDate').value = t.endDate; document.getElementById('mEndTime').value = t.endTime; document.getElementById('modalBg').style.display = 'flex'; }
+        function setDayViewMode(m) { dayViewMode = m; document.getElementById('btnListView').className = m === 'list' ? 'px-3 py-1.5 rounded-md bg-white shadow-sm' : 'px-3 py-1.5 rounded-md text-slate-500'; document.getElementById('btnTimelineView').className = m === 'timeline' ? 'px-3 py-1.5 rounded-md bg-white shadow-sm' : 'px-3 py-1.5 rounded-md text-slate-500'; renderDay(); }
+        function changeMonth(s) { viewDate.setMonth(viewDate.getMonth() + s); renderMonth(); }
+        function renderRoleFilter() {
+            const container = document.getElementById('roleFilter'); container.innerHTML = '';
+            Object.keys(ROLE_COLOR).forEach(role => {
+                const btn = document.createElement('button'); btn.className = `px-3 py-1.5 rounded-xl text-[10px] font-black transition-all border-2 ${activeRoles.has(role) ? 'bg-white shadow-sm' : 'opacity-30'}`;
+                btn.style.borderColor = ROLE_COLOR[role]; btn.style.color = ROLE_COLOR[role]; btn.innerText = ROLE_LABEL[role].toUpperCase();
+                btn.onclick = () => { activeRoles.has(role) ? activeRoles.delete(role) : activeRoles.add(role); renderRoleFilter(); renderMonth(); };
+                container.appendChild(btn);
+            });
+        }
+
+        /* KHỞI CHẠY */
+        initTheme();
+        loadUserProfile();
+        renderMonth();
+    </script>
+</body>
+</html>
+
